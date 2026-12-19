@@ -1,9 +1,9 @@
 """Builds design/shop-redesign/index.html: the cork shop, stripped down.
 
-Capeesh's quiet web shop as the model, made cork's own: a white page, a black
-side bar with the white logo, the cart and the categories, the cork mascot at
-the foot of it, and the pieces cut out on white with their name and price in
-small lower case. Nothing else on the page.
+As quiet as capeesh's web shop but its own idea: "the rail". The pieces hang
+from one thin rail across a white page – a clothes rail and a park rail at
+once (nights on the rail) – each on a thin line, with its name and price on a
+small tag under it. A small top line (logo, pages, cart) and nothing else.
 Content and photos are the ones on wearcork.shop/shop today (source/).
 Usage: python design/shop-redesign/build.py   (needs Pillow)
 """
@@ -17,7 +17,6 @@ from PIL import Image
 
 HERE = Path(__file__).parent
 SRC = HERE / 'source'
-ROOT = HERE.parents[1]
 
 
 def cutout(name, width, crop=None):
@@ -27,34 +26,34 @@ def cutout(name, width, crop=None):
         w, h = im.size
         im = im.crop((int(crop[0] * w), int(crop[1] * h), int(crop[2] * w), int(crop[3] * h)))
     im = im.point(lambda v: min(255, round(v * 255 / 236)))
-    im = im.resize((width, round(im.size[1] * width / im.size[0])), Image.LANCZOS)
+    # crop to the garment and set it top-centre on a white square, so the hanging line meets it
+    box = im.point(lambda v: 255 if v < 230 else 0).getbbox()
+    piece = im.crop(box)
+    side = max(piece.size)
+    square = Image.new('L', (side, side), 255)
+    square.paste(piece, ((side - piece.size[0]) // 2, 0))
+    im = square.resize((width, width), Image.LANCZOS)
     buf = io.BytesIO()
     im.save(buf, 'JPEG', quality=74, optimize=True, progressive=True)
     return 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode()
 
 
-def svg(path, colour):
-    return 'data:image/svg+xml,' + urllib.parse.quote(path.read_text().strip().replace('currentColor', colour))
-
-
-LOGO_W = svg(SRC / 'logo.svg', '#f4f3ef')
-LOGO_K = svg(SRC / 'logo.svg', '#111111')
-MASCOT = svg(ROOT / 'src/assets/brand/cork-mascot.svg', '#111111')
+LOGO = 'data:image/svg+xml,' + urllib.parse.quote((SRC / 'logo.svg').read_text().strip().replace('currentColor', '#111111'))
 
 PRODUCTS = [
-    dict(name='cork 3 baggy pants', price='145 usd', img=cutout('pants-front.jpg', 900), alt='cork 3 baggy pants', kind='pants'),
-    dict(name='cork 3 puffy', price='290 usd', img=cutout('puff-worn.jpeg', 900, (0.14, 0.2, 0.86, 0.74)), alt='cork 3 puffy jacket', kind='jackets'),
+    dict(name='cork 3 baggy pants', price='145 usd', img=cutout('pants-front.jpg', 900), alt='cork 3 baggy pants'),
+    dict(name='cork 3 puffy', price='290 usd', img=cutout('puff-worn.jpeg', 900, (0.14, 0.2, 0.86, 0.74)), alt='cork 3 puffy jacket'),
 ]
-CATS = ['all', 'pants', 'jackets']
-PAGES = ['team', 'about', 'backstage', 'mailing list']
+PAGES = ['shop', 'team', 'about', 'backstage', 'mailing list']
+CURRENT = ' aria-current="page"'
 
 items = ''.join(
-    f'''<li data-kind="{p['kind']}"><a href="#"><img src="{p['img']}" alt="{p['alt']}" width="900" height="900">'''
-    f'''<span class="name">{p['name']}</span><span class="price">{p['price']}</span><span class="pre">pre order</span></a></li>'''
+    f'<li><a href="#"><span class="hang" aria-hidden="true"></span>'
+    f'<img src="{p["img"]}" alt="{p["alt"]}" width="900" height="900">'
+    f'<span class="tag"><span class="name">{p["name"]}</span><span>{p["price"]}</span><span class="pre">pre order</span></span></a></li>'
     for p in PRODUCTS
 )
-cats = ''.join(f'<li><a href="#" data-cat="{c}"{" aria-current=\"true\"" if c == "all" else ""}>{c}</a></li>' for c in CATS)
-pages = ''.join(f'<li><a href="#">{p}</a></li>' for p in PAGES)
+pages = ''.join(f'<li><a href="#"{CURRENT if p == "shop" else ""}>{p}</a></li>' for p in PAGES)
 
 html = f'''<!doctype html>
 <html lang="en">
@@ -66,7 +65,7 @@ html = f'''<!doctype html>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap">
 <style>
-:root {{ --ink: #111111; --paper: #ffffff; --side: #111111; --on: #f4f3ef; --mute: #8a8a86; --mono: 'Space Mono', ui-monospace, Menlo, monospace; }}
+:root {{ --ink: #111111; --paper: #ffffff; --mute: #8a8a86; --mono: 'Space Mono', ui-monospace, Menlo, monospace; --gut: max(16px, 4vw); }}
 * {{ box-sizing: border-box; }}
 html {{ -webkit-text-size-adjust: 100%; }}
 body {{ margin: 0; background: var(--paper); color: var(--ink); font: 13px/1.5 var(--mono); text-transform: lowercase; }}
@@ -75,71 +74,56 @@ ul {{ list-style: none; margin: 0; padding: 0; }}
 img {{ display: block; max-width: 100%; height: auto; }}
 :focus-visible {{ outline: 1px dotted currentColor; outline-offset: 3px; }}
 
-.bar {{ background: var(--ink); color: var(--on); text-align: center; font-size: 12px; padding: 5px 16px; }}
-.page {{ display: grid; grid-template-columns: 240px 1fr; min-height: calc(100vh - 27px); }}
+/* one quiet top line */
+.top {{ display: flex; align-items: center; gap: 28px; padding: 22px var(--gut); }}
+.logo {{ width: 86px; aspect-ratio: 825 / 215; background: url("{LOGO}") left center / contain no-repeat; flex: none; }}
+.top nav ul {{ display: flex; flex-wrap: wrap; gap: 4px 22px; color: var(--mute); }}
+.top nav a[aria-current], .top nav a:hover {{ color: var(--ink); }}
+.cart {{ margin-left: auto; }}
+.cart:hover {{ text-decoration: underline; }}
 
-/* the side bar: logo, cart, categories, pages, the mascot at the bottom */
-.side {{ position: sticky; top: 0; height: calc(100vh - 27px); background: var(--side); color: var(--on); display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 34px 16px 28px; text-align: center; }}
-.side .logo {{ width: 128px; aspect-ratio: 825 / 215; background: url("{LOGO_W}") center / contain no-repeat; }}
-.cart {{ display: inline-flex; align-items: center; gap: 8px; }}
-.cart b {{ display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 9px; background: var(--on); color: var(--ink); font-size: 11px; font-weight: 400; }}
-.side ul {{ display: grid; gap: 2px; }}
-.side a:hover {{ text-decoration: underline; }}
-.cats a[aria-current] {{ background: var(--on); color: var(--ink); padding: 0 4px; }}
-.pages {{ color: var(--mute); }}
-.mascot {{ margin-top: auto; width: 44px; aspect-ratio: 343 / 534; background: url("{MASCOT}") center / contain no-repeat; filter: invert(1); opacity: .9; }}
-.menu-btn {{ display: none; }}
-
-/* the shop: cut-out pieces on white */
-.shop {{ padding: 56px clamp(16px, 4vw, 64px) 80px; }}
-.grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 40px 24px; max-width: 980px; }}
-.grid a {{ display: grid; justify-items: center; text-align: center; gap: 2px; }}
-.grid img {{ width: 100%; aspect-ratio: 1; object-fit: contain; margin-bottom: 10px; }}
-.grid a:hover .name {{ text-decoration: underline; }}
+/* the rail: one thin bar with two small posts, the pieces hang from it */
+.shop {{ padding: clamp(48px, 9vh, 110px) var(--gut) 56px; }}
+.rail {{ position: relative; max-width: 1040px; margin: 0 auto; border-top: 2px solid var(--ink); }}
+.rail::before, .rail::after {{ content: ''; position: absolute; top: -2px; width: 2px; height: 22px; background: var(--ink); }}
+.rail::before {{ left: 0; }}
+.rail::after {{ right: 0; }}
+.pieces {{ display: flex; justify-content: center; gap: clamp(24px, 8vw, 120px); padding: 0 6%; }}
+.pieces li {{ flex: 0 1 340px; min-width: 0; }}
+.pieces a {{ display: grid; justify-items: center; text-align: center; }}
+.hang {{ width: 1px; height: clamp(28px, 6vh, 56px); background: var(--ink); }}
+.pieces img {{ width: 86%; aspect-ratio: 1; object-fit: contain; transform-origin: 50% 0; transition: transform .5s ease; }}
+.pieces a:hover img {{ transform: rotate(1.5deg); }}
+.tag {{ display: grid; justify-items: center; margin-top: 14px; }}
+.pieces a:hover .name {{ text-decoration: underline; }}
 .pre {{ color: var(--mute); }}
-.foot {{ margin-top: 96px; color: var(--mute); font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px 20px; }}
 
-@media (max-width: 760px) {{
-  .page {{ grid-template-columns: 1fr; }}
-  .side {{ position: static; height: auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px 14px; padding: 14px 16px 12px; }}
-  .side .logo {{ grid-column: 2; width: 112px; }}
-  .cart {{ grid-column: 2; grid-row: 2; justify-self: center; }}
-  .menu-btn {{ display: block; grid-column: 3; grid-row: 1; justify-self: end; background: none; border: 0; color: var(--on); font: inherit; text-transform: lowercase; min-height: 44px; padding: 0; cursor: pointer; }}
-  .side nav {{ grid-column: 1 / -1; display: none; gap: 14px; }}
-  .side.open nav {{ display: grid; }}
-  .mascot {{ display: none; }}
-  .shop {{ padding-top: 32px; }}
-  .grid {{ grid-template-columns: 1fr 1fr; gap: 32px 12px; }}
+.foot {{ display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 20px; padding: 40px var(--gut) 28px; color: var(--mute); font-size: 12px; }}
+
+@media (max-width: 640px) {{
+  .top {{ flex-wrap: wrap; gap: 6px 16px; padding-top: 16px; }}
+  .top nav {{ order: 3; width: 100%; }}
+  .top nav ul {{ gap: 0 16px; }}
+  .top nav a {{ display: inline-block; padding: 8px 0; }}
+  .pieces {{ gap: 14px; padding: 0 2%; }}
+  .hang {{ height: 24px; }}
 }}
+@media (prefers-reduced-motion: reduce) {{ .pieces img {{ transition: none; }} }}
 </style>
 </head>
 <body>
-<div class="bar">shipping included · ships before 24 december</div>
-<div class="page">
-  <aside class="side" id="side">
-    <a class="logo" href="#" aria-label="cork – home"></a>
-    <a class="cart" href="#">cart <b>0</b></a>
-    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="side-nav">menu</button>
-    <nav id="side-nav" aria-label="shop"><ul class="cats">{cats}</ul><ul class="pages" style="margin-top:22px">{pages}</ul></nav>
-    <span class="mascot" aria-hidden="true"></span>
-  </aside>
-  <main class="shop">
-    <h1 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">cork 3 collection</h1>
-    <ul class="grid">{items}</ul>
-    <p class="foot"><span>cork 3 · 25 pieces per style</span><span>run by florian mohr · uppsala</span><span>corksvc@gmail.com</span></p>
-  </main>
-</div>
+<header class="top">
+  <a class="logo" href="#" aria-label="cork – home"></a>
+  <nav aria-label="main"><ul>{pages}</ul></nav>
+  <a class="cart" href="#">cart (0)</a>
+</header>
+<main class="shop">
+  <h1 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">cork 3 collection</h1>
+  <div class="rail"><ul class="pieces">{items}</ul></div>
+</main>
+<footer class="foot"><span>cork 3 · 25 pieces per style · shipping included · ships before 24 december</span><span>run by florian mohr · uppsala · corksvc@gmail.com</span></footer>
 <script>
-  var side = document.getElementById('side'), btn = side.querySelector('.menu-btn');
-  btn.addEventListener('click', function () {{ var o = side.classList.toggle('open'); btn.setAttribute('aria-expanded', String(o)); btn.textContent = o ? 'close' : 'menu'; }});
-  document.addEventListener('click', function (e) {{
-    var c = e.target.closest('[data-cat]');
-    if (c) {{
-      document.querySelectorAll('[data-cat]').forEach(function (a) {{ a.toggleAttribute('aria-current', a === c); }});
-      document.querySelectorAll('.grid li').forEach(function (li) {{ li.hidden = c.dataset.cat !== 'all' && li.dataset.kind !== c.dataset.cat; }});
-    }}
-    if (e.target.closest('a[href="#"]')) e.preventDefault();
-  }});
+  document.addEventListener('click', function (e) {{ if (e.target.closest('a[href="#"]')) e.preventDefault(); }});
 </script>
 </body>
 </html>
